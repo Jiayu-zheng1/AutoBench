@@ -34,14 +34,10 @@ from qfluentwidgets import (
 )
 
 from app.utils.config import (
-    PLATFORM_MACOS,
-    PLATFORM_WINDOWS,
-    get_platform_mode,
     load_channel_config,
     load_config,
     save_channel_config,
     save_config,
-    set_platform_mode,
 )
 from app.utils.logger import get_logger
 from app.utils.paths import output_base
@@ -191,10 +187,9 @@ class _LineEditCard(_SettingCard):
 class _ChannelConfigCard(QFrame):
     """单通道配置卡片：Location path / Location ID + 是否测试 + 状态。"""
 
-    def __init__(self, index: int, platform: str = PLATFORM_MACOS, parent=None):
+    def __init__(self, index: int, parent=None):
         super().__init__(parent)
         self._index = index
-        self._platform = platform
         self._test_enabled = True
         self._build()
 
@@ -243,23 +238,18 @@ class _ChannelConfigCard(QFrame):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(6)
 
-        # DUT Location path（Windows）/ Location ID（macOS）
-        is_windows = self._platform == PLATFORM_WINDOWS
+        # DUT Location ID
         dut_row = QHBoxLayout()
         dut_row.setSpacing(12)
-        dut_label = QLabel("Location path" if is_windows else "DUT")
+        dut_label = QLabel("DUT")
         dut_label.setFont(_font(12))
-        dut_label.setFixedWidth(104 if is_windows else 32)
+        dut_label.setFixedWidth(32)
         dut_label.setStyleSheet(
             f"color: {Colors.TEXT_SECONDARY}; background: transparent; border: none;"
         )
         dut_row.addWidget(dut_label)
         self._loc_edit = LineEdit()
-        self._loc_edit.setPlaceholderText(
-            "如 1-3.4"
-            if is_windows
-            else f"Location ID (如 0x1420000{self._index})"
-        )
+        self._loc_edit.setPlaceholderText(f"Location ID (如 0x1420000{self._index})")
         self._loc_edit.setClearButtonEnabled(True)
         self._loc_edit.setMinimumWidth(180)
         dut_row.addWidget(self._loc_edit, 1)
@@ -669,8 +659,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self._mgr = InstrumentManager.instance()
         self._rows: dict[str, _InstrumentRow] = {}
-        self._active_platform = get_platform_mode()
-        self._system_config = load_config(platform=self._active_platform)
+        self._system_config = load_config()
         self._original_config = dict(self._system_config)
         self._section_anchors: dict[str, QLabel] = {}  # 段名 → header QLabel
         self._sidebar_btns: dict[str, _SidebarBtn] = {}
@@ -825,27 +814,11 @@ class SettingsDialog(QDialog):
     # ── 卡片构建 ────────────────────────────────────────────────────────
 
     def _build_all_cards(self):
-        self._build_platform_card()
         self._build_instrument_cards()
         self._build_sfc_cards()
         self._build_serial_cards()
         self._build_general_cards()
         self._build_system_cards()
-
-    def _build_platform_card(self):
-        """运行平台切换放在设置页最上方。"""
-        self._add_section_header("运行平台")
-        self._platform_card = _ComboCard(
-            FluentIcon.APPLICATION,
-            "运行平台",
-            "macOS / Windows 各使用一套独立配置，切换后需重启生效",
-        )
-        self._platform_card.combo.addItems(["macOS", "Windows"])
-        self._platform_card.combo.setCurrentText(
-            "Windows" if self._active_platform == PLATFORM_WINDOWS else "macOS"
-        )
-        self._add_card(self._platform_card)
-        self._card_layout.addSpacing(20)
 
     def _build_instrument_cards(self):
         self._add_section_header("仪器设置")
@@ -936,35 +909,17 @@ class SettingsDialog(QDialog):
         )
         self._add_card(self._baud_card)
 
-        is_windows = self._active_platform == PLATFORM_WINDOWS
         self._location_id_card = _LineEditCard(
             FluentIcon.PIN,
-            "DUT Location path" if is_windows else "DUT Location ID",
-            "Windows USB 物理端口路径（如 1-3.4），用于自动模式识别 DUT"
-            if is_windows
-            else "USB 串口 Location ID，用于自动模式识别 DUT（可用 system_profiler SPUSBDataType 查看）",
+            "DUT Location ID",
+            "USB 串口 Location ID，用于自动模式识别 DUT（可用 system_profiler SPUSBDataType 查看）",
         )
         stored_loc = self._system_config.get("dut_location_id", "")
         if stored_loc:
             self._location_id_card.edit.setText(stored_loc)
-        self._location_id_card.edit.setPlaceholderText(
-            "如 1-3.4" if is_windows else "如 0x14200000"
-        )
+        self._location_id_card.edit.setPlaceholderText("如 0x14200000")
         self._add_card(self._location_id_card)
 
-        self._interface_card = None
-        if is_windows:
-            self._interface_card = _ComboCard(
-                FluentIcon.LINK,
-                "DUT 串口接口",
-                "复合设备同时暴露 MI_00 / MI_02 时，选择实际用于测试的接口",
-            )
-            self._interface_card.combo.addItems(
-                ["任意", "MI_00", "MI_01", "MI_02", "MI_03"]
-            )
-            stored_iface = self._system_config.get("dut_interface", "")
-            self._interface_card.combo.setCurrentText(stored_iface or "任意")
-            self._add_card(self._interface_card)
 
         self._auto_test_card = _SwitchCard(
             FluentIcon.ROBOT,
@@ -992,9 +947,7 @@ class SettingsDialog(QDialog):
         self._dut_list_card = _PushSettingCard(
             FluentIcon.INFO,
             "可用 DUT 设备",
-            "点击输入 VID/PID 查询匹配的 DUT 串口，复制 Location path 到通道配置"
-            if self._active_platform == PLATFORM_WINDOWS
-            else "点击查看当前连接的 DUT 设备及其 Location ID",
+            "点击查看当前连接的 DUT 设备及其 Location ID",
         )
         self._dut_list_card.clicked.connect(self._on_show_dut_list)
         self._add_card(self._dut_list_card)
@@ -1014,14 +967,14 @@ class SettingsDialog(QDialog):
 
         # 每个通道的配置卡片（Location ID / path + 是否测试）
         self._channel_cards: list[_ChannelConfigCard] = []
-        _ch_cfg = load_channel_config(platform=self._active_platform)
+        _ch_cfg = load_channel_config()
         channel_ids = _ch_cfg.get("location_ids", self._system_config.get("channel_location_ids", ["", "", "", ""]))
         enabled_flags = _ch_cfg.get(
             "channels_enabled",
             self._system_config.get("channel_test_enabled", []),
         )
         for i in range(8):
-            card = _ChannelConfigCard(i, self._active_platform)
+            card = _ChannelConfigCard(i)
             card.set_test_enabled(
                 enabled_flags[i] if i < len(enabled_flags) else True
             )
@@ -1116,11 +1069,7 @@ class SettingsDialog(QDialog):
                     row._port_combo.setCurrentIndex(idx)
 
     def _on_show_dut_list(self):
-        """展示当前可用的 DUT 设备及其 Location ID / path。"""
-        if self._active_platform == PLATFORM_WINDOWS:
-            self._show_windows_dut_lookup()
-            return
-
+        """展示当前可用的 DUT 设备及其 Location ID。"""
         from app.models.device import list_dut_devices
         devs = list_dut_devices()
         field = "Location ID"
@@ -1132,90 +1081,6 @@ class SettingsDialog(QDialog):
             QMessageBox.information(self, "可用 DUT 设备", "\n".join(lines))
         else:
             QMessageBox.information(self, "可用 DUT 设备", "未检测到 DUT 串口设备")
-
-    def _show_windows_dut_lookup(self):
-        """Windows：输入 VID/PID 查询可复制的 Location path。"""
-        from app.models.device import list_dut_devices
-
-        dlg = QDialog(self)
-        dlg.setWindowTitle("可用 DUT 设备")
-        dlg.resize(760, 400)
-        root = QVBoxLayout(dlg)
-        root.setContentsMargins(16, 16, 16, 16)
-        root.setSpacing(10)
-
-        form = QHBoxLayout()
-        form.setSpacing(8)
-        form.addWidget(QLabel("VID"))
-        vid_edit = LineEdit()
-        vid_edit.setPlaceholderText("如 290B")
-        vid_edit.setFixedWidth(100)
-        vid_edit.setText(self._system_config.get("dut_vid", ""))
-        form.addWidget(vid_edit)
-        form.addWidget(QLabel("PID"))
-        pid_edit = LineEdit()
-        pid_edit.setPlaceholderText("如 092F")
-        pid_edit.setFixedWidth(100)
-        pid_edit.setText(self._system_config.get("dut_pid", ""))
-        form.addWidget(pid_edit)
-        query_btn = PrimaryPushButton("查询")
-        form.addWidget(query_btn)
-        form.addStretch()
-        root.addLayout(form)
-
-        hint = QLabel("只列出 Class Ports 中匹配 VID/PID 的串口；复制 Location path 填入通道配置。")
-        hint.setStyleSheet(f"color: {Colors.TEXT_SECONDARY}; background: transparent;")
-        root.addWidget(hint)
-
-        result = QPlainTextEdit()
-        result.setReadOnly(True)
-        result.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        root.addWidget(result, 1)
-
-        paths: list[str] = []
-
-        def do_query():
-            nonlocal paths
-            vid = vid_edit.text().strip()
-            pid = pid_edit.text().strip()
-            self._system_config["dut_vid"] = vid
-            self._system_config["dut_pid"] = pid
-            devs = list_dut_devices(vid=vid, pid=pid)
-            groups: dict[str, list[dict]] = {}
-            for dev in devs:
-                base = (dev.get("location_id") or "").split(":", 1)[0]
-                if base:
-                    groups.setdefault(base, []).append(dev)
-            paths = sorted(groups)
-            if not paths:
-                result.setPlainText("未找到匹配的 DUT 串口设备")
-                return
-            lines = ["Location path\t串口（接口）\tVID:PID"]
-            for path in paths:
-                items = groups[path]
-                ports = ", ".join(
-                    f"{d['device']}({d.get('interface') or '-'})" for d in items
-                )
-                vp = f"{items[0].get('vid', '')}:{items[0].get('pid', '')}"
-                lines.append(f"{path}\t{ports}\t{vp}")
-            result.setPlainText("\n".join(lines))
-
-        query_btn.clicked.connect(do_query)
-
-        btn_row = QHBoxLayout()
-        btn_row.addStretch()
-        copy_btn = PrimaryPushButton("复制全部 Location path")
-        copy_btn.clicked.connect(
-            lambda: QApplication.clipboard().setText("\n".join(paths))
-        )
-        btn_row.addWidget(copy_btn)
-        close_btn = QPushButton("关闭")
-        close_btn.clicked.connect(dlg.accept)
-        btn_row.addWidget(close_btn)
-        root.addLayout(btn_row)
-
-        do_query()
-        dlg.exec()
 
     def _on_select_log_path(self):
         current = self._log_path_card._content_lbl.text()
@@ -1298,8 +1163,6 @@ class SettingsDialog(QDialog):
         # 串口设置
         self._baud_card.combo.setEnabled(enabled)
         self._location_id_card.edit.setEnabled(enabled)
-        if self._interface_card is not None:
-            self._interface_card.combo.setEnabled(enabled)
         self._auto_test_card.switch.setEnabled(enabled)
         # 多通道设置
         self._multi_channel_card.switch.setEnabled(enabled)
@@ -1310,7 +1173,6 @@ class SettingsDialog(QDialog):
         # 通用设置
         self._fail_stop_card.switch.setEnabled(enabled)
         # 系统设置
-        self._platform_card.combo.setEnabled(enabled)
         self._auto_scroll_card.switch.setEnabled(enabled)
         self._log_retention_card.combo.setEnabled(enabled)
 
@@ -1334,13 +1196,6 @@ class SettingsDialog(QDialog):
     def _on_save(self):
         if not self._is_unlocked:
             return
-
-        selected_platform = (
-            PLATFORM_WINDOWS
-            if "windows" in self._platform_card.combo.currentText().lower()
-            else PLATFORM_MACOS
-        )
-        platform_changed = selected_platform != self._active_platform
 
         dmm_mode = self._dmm_row.get_mode()
         dmm_port = self._dmm_row.get_port_value()
@@ -1372,9 +1227,6 @@ class SettingsDialog(QDialog):
         self._system_config["sfc_vip"] = self._sfc_vip_card.edit.text().strip()
         self._system_config["dut_baud_rate"] = int(self._baud_card.combo.currentText())
         self._system_config["dut_location_id"] = self._location_id_card.edit.text().strip()
-        if self._interface_card is not None:
-            iface = self._interface_card.combo.currentText()
-            self._system_config["dut_interface"] = "" if iface == "任意" else iface
         self._system_config["auto_test_mode"] = self._auto_test_card.switch.isChecked()
         self._system_config["multi_channel_mode"] = self._multi_channel_card.switch.isChecked()
         self._system_config["channel_count"] = int(self._channel_count_card.combo.currentText())
@@ -1386,7 +1238,6 @@ class SettingsDialog(QDialog):
                 "location_ids": loc_ids,
                 "channels_enabled": enabled_flags,
             },
-            platform=self._active_platform,
         )
         # 同时保留旧键向后兼容
         self._system_config["channel_location_ids"] = loc_ids
@@ -1404,12 +1255,10 @@ class SettingsDialog(QDialog):
         self._system_config["log_retention_days"] = int(
             self._log_retention_card.combo.currentText()
         )
-        save_config(self._system_config, platform=self._active_platform)
-        if platform_changed:
-            set_platform_mode(selected_platform)
+        save_config(self._system_config)
 
         # 对比原始配置，有变更才提示重启
-        if platform_changed or self._system_config != self._original_config:
+        if self._system_config != self._original_config:
             import os as _os
             import sys as _sys
 
@@ -1444,10 +1293,6 @@ class SettingsDialog(QDialog):
             self._sidebar_btns[first].set_active(True)
         # 从 InstrumentManager 同步当前仪器状态（Dialog 懒创建，之前的信号已丢失）
         self._sync_instrument_status()
-        # 运行平台以当前加载的 profile 为准（切换需重启后生效）
-        self._platform_card.combo.setCurrentText(
-            "Windows" if self._active_platform == PLATFORM_WINDOWS else "macOS"
-        )
         # 多通道开启时，每次打开设置页都折叠多通道设置
         if self._multi_channel_card.switch.isChecked():
             self._multi_group.set_collapsed(True)

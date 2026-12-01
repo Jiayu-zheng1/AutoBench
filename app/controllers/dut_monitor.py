@@ -86,14 +86,6 @@ class DutMonitor(QThread):
             elapsed += 0.2
 
 
-def create_dut_monitor(location_id: str = "", platform: str | None = None,
-                       interface: str = "", vid: str = "", pid: str = ""):
-    """按指定平台创建 DUT 监控器。"""
-    from app.utils.config import PLATFORM_WINDOWS, get_platform_mode
-
-    mode = platform or get_platform_mode()
-    if mode == PLATFORM_WINDOWS:
-        from app.controllers.windows_monitor import WindowsDutMonitor
-
-        return WindowsDutMonitor(location_id, interface, vid, pid)
+def create_dut_monitor(location_id: str = ""):
+    """创建 DUT 监控器。"""
     return DutMonitor(location_id)

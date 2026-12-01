@@ -16,16 +16,8 @@ class DutDisconnected(Exception):
     """DUT 串口句柄失效（拔出、驱动重置或端口被关闭）。"""
 
 
-def list_dut_devices(vid: str = "", pid: str = "") -> list[dict]:
-    """列出所有可用的 DUT 串口设备及其 location 信息。
-    用于设置页显示可选设备列表，帮助用户配置每通道 Location ID / path。
-    Windows 可按 VID/PID 过滤。
-    """
-    import sys
-
-    if sys.platform.startswith("win"):
-        return _list_windows_dut_devices(vid, pid)
-
+def list_dut_devices() -> list[dict]:
+    """列出所有可用的 DUT 串口设备及其 location 信息。"""
     import re as _re
     import subprocess
 
@@ -47,48 +39,6 @@ def list_dut_devices(vid: str = "", pid: str = "") -> list[dict]:
                 })
     except Exception:
         pass
-    return result
-
-
-def _list_windows_dut_devices(vid: str = "", pid: str = "") -> list[dict]:
-    """Windows：用 pyserial 列出 USB 串口及 Location path。"""
-    import re as _re
-    from serial.tools import list_ports
-
-    target_vid = vid.upper().replace("0X", "").strip()
-    target_pid = pid.upper().replace("0X", "").strip()
-
-    def _interface(location: str) -> str:
-        text = location or ""
-        match = _re.search(r"USBMI\((\d+)\)", text, _re.IGNORECASE)
-        if match:
-            return f"MI_{int(match.group(1)):02d}"
-        if ":" in text:
-            match = _re.search(r"\.(\d+)\s*$", text.split(":", 1)[1])
-            if match:
-                return f"MI_{int(match.group(1)):02d}"
-        return ""
-
-    result = []
-    for port in list_ports.comports():
-        if getattr(port, "vid", None) is None:
-            continue
-        port_vid = f"{port.vid:04X}"
-        port_pid = f"{port.pid:04X}" if port.pid is not None else ""
-        if target_vid and port_vid.upper() != target_vid:
-            continue
-        if target_pid and port_pid.upper() != target_pid:
-            continue
-        location = port.location or ""
-        result.append({
-            "device": port.device,
-            "suffix": port.serial_number or "",
-            "location_id": location,
-            "interface": _interface(location),
-            "vid": port_vid,
-            "pid": port_pid,
-        })
-    result.sort(key=lambda d: (d["location_id"], d["device"]))
     return result
 
 

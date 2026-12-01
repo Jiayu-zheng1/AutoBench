@@ -22,8 +22,6 @@ from app.controllers.multi_channel_monitor import create_multi_channel_monitor
 from app.controllers.test_runner import TestRunner
 from app.models.test_plan import TestPlan
 from app.utils.config import (
-    PLATFORM_WINDOWS,
-    get_platform_mode,
     load_channel_config,
     load_config,
 )
@@ -60,7 +58,6 @@ class MainWindow(QMainWindow):
         self._slot_ports: dict[str, str] = {}
         self._runner_by_channel: dict[str, ChannelRunner] = {}
         self._single_dut_port: str | None = None
-        self._platform = get_platform_mode()
 
         # 从配置读取
         cfg = load_config()
@@ -68,13 +65,7 @@ class MainWindow(QMainWindow):
         self._multi_mode = cfg.get("multi_channel_mode", False)
 
         # DUT 监控线程 — 用 ioreg + location_id 检测串口（单通道模式用）
-        self._dut_monitor = create_dut_monitor(
-            location_id=loc,
-            platform=self._platform,
-            interface=cfg.get("dut_interface", ""),
-            vid=cfg.get("dut_vid", ""),
-            pid=cfg.get("dut_pid", ""),
-        )
+        self._dut_monitor = create_dut_monitor(location_id=loc)
         self._dut_monitor.dut_detected.connect(self._on_dut_detected)
         self._dut_monitor.dut_lost.connect(self._on_dut_lost)
 
@@ -401,30 +392,18 @@ class MainWindow(QMainWindow):
         channel_loc_map: dict[str, str] = {}
         cfg = load_config()
         channel_count = cfg.get("channel_count", 4)
-        if self._platform == PLATFORM_WINDOWS:
-            # Windows 使用 Location path（如 1-3.4）匹配 Slot；留空则按 Hub 端口尾号
-            for i in range(channel_count):
-                ch = f"CH{i + 1}"
-                channel_loc_map[ch] = loc_ids[i] if i < len(loc_ids) else ""
-        else:
-            for i in range(channel_count):
-                ch = f"CH{i + 1}"
-                loc = loc_ids[i] if i < len(loc_ids) else ""
-                if loc:
-                    channel_loc_map[ch] = loc
+        for i in range(channel_count):
+            ch = f"CH{i + 1}"
+            loc = loc_ids[i] if i < len(loc_ids) else ""
+            if loc:
+                channel_loc_map[ch] = loc
 
         if self._multi_monitor:
             self._multi_monitor.stop_monitor()
             self._multi_monitor.channel_dut_detected.disconnect()
             self._multi_monitor.channel_dut_lost.disconnect()
 
-        self._multi_monitor = create_multi_channel_monitor(
-            channel_loc_map,
-            platform=self._platform,
-            interface=cfg.get("dut_interface", ""),
-            vid=cfg.get("dut_vid", ""),
-            pid=cfg.get("dut_pid", ""),
-        )
+        self._multi_monitor = create_multi_channel_monitor(channel_loc_map)
         self._multi_monitor.channel_dut_detected.connect(self._on_channel_dut_detected)
         self._multi_monitor.channel_dut_lost.connect(self._on_channel_dut_lost)
         self._multi_monitor.start()
@@ -565,11 +544,6 @@ class MainWindow(QMainWindow):
         enabled_channels = {
             f"CH{i + 1}" for i in range(channel_count) if flags[i]
         }
-        if self._platform == PLATFORM_WINDOWS:
-            # Windows 必须由 Slot 监控给出明确 COM 口，避免多个通道抢占同一串口
-            enabled_channels = {
-                ch for ch in enabled_channels if self._slot_ports.get(ch)
-            }
 
         if only_channel:
             if only_channel not in enabled_channels:
@@ -619,7 +593,7 @@ class MainWindow(QMainWindow):
             if not flags[i]:
                 continue
 
-            # Windows 未检测到 Slot 串口或未勾选 → 跳过
+            # 通道未勾选或不在启用列表 → 跳过
             if ch not in enabled_channels:
                 continue
 
